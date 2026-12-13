@@ -1,0 +1,245 @@
+{
+  "schemaVersion": 1,
+  "cards": [
+    {
+      "id": "recall-1",
+      "subject": "生物化学",
+      "chapter": "蛋白质",
+      "type": "memory",
+      "front": "肽键连接哪两类基团？",
+      "back": "一个氨基酸的羧基与另一个的氨基。",
+      "tags": [
+        "蛋白质",
+        "示例"
+      ]
+    },
+    {
+      "id": "recall-2",
+      "subject": "生物化学",
+      "chapter": "核酸",
+      "type": "comparison",
+      "front": "RNA 与 DNA 的五碳糖有何差异？",
+      "back": "RNA 含核糖，DNA 含 2′-脱氧核糖。",
+      "tags": [
+        "核酸",
+        "示例"
+      ]
+    },
+    {
+      "id": "recall-3",
+      "subject": "生物化学",
+      "chapter": "酶",
+      "type": "reasoning",
+      "front": "为什么酶不改变反应平衡常数？",
+      "back": "酶降低正逆反应活化能，不改变反应的标准自由能变化。",
+      "tags": [
+        "酶",
+        "示例"
+      ]
+    },
+    {
+      "id": "recall-4",
+      "subject": "生物化学",
+      "chapter": "维生素与辅酶",
+      "type": "memory",
+      "front": "转氨酶常用的辅酶是什么？",
+      "back": "磷酸吡哆醛，来自维生素 B₆。",
+      "tags": [
+        "维生素与辅酶",
+        "示例"
+      ]
+    },
+    {
+      "id": "recall-5",
+      "subject": "生物化学",
+      "chapter": "脂质与生物膜",
+      "type": "reasoning",
+      "front": "顺式双键如何影响膜流动性？",
+      "back": "弯折的脂肪酸链难以紧密排列，通常提高流动性。",
+      "tags": [
+        "脂质与生物膜",
+        "示例"
+      ]
+    },
+    {
+      "id": "recall-6",
+      "subject": "生物化学",
+      "chapter": "生物氧化与氧化磷酸化",
+      "type": "connection",
+      "front": "呼吸链与 ATP 合成如何耦联？",
+      "back": "呼吸链建立跨膜质子电化学梯度，质子回流驱动 ATP 合酶。",
+      "tags": [
+        "生物氧化与氧化磷酸化",
+        "示例"
+      ]
+    },
+    {
+      "id": "recall-7",
+      "subject": "生物化学",
+      "chapter": "糖代谢",
+      "type": "memory",
+      "front": "一分子葡萄糖经糖酵解净生成多少 ATP？",
+      "back": "净生成 **2 ATP**，消耗 2 个，生成 4 个。",
+      "tags": [
+        "糖代谢",
+        "示例"
+      ]
+    },
+    {
+      "id": "recall-8",
+      "subject": "生物化学",
+      "chapter": "脂质代谢",
+      "type": "memory",
+      "front": "偶数碳饱和脂酰 CoA 每轮 β 氧化缩短几个碳？",
+      "back": "两个碳，以乙酰 CoA 形式释放。",
+      "tags": [
+        "脂质代谢",
+        "示例"
+      ]
+    },
+    {
+      "id": "recall-9",
+      "subject": "生物化学",
+      "chapter": "氨基酸代谢",
+      "type": "connection",
+      "front": "ALT 如何联系氨基酸代谢与糖异生？",
+      "back": "丙氨酸与 α-酮戊二酸转氨基生成丙酮酸与谷氨酸，丙酮酸可进入糖异生。",
+      "tags": [
+        "氨基酸代谢",
+        "示例"
+      ]
+    },
+    {
+      "id": "recall-10",
+      "subject": "生物化学",
+      "chapter": "核苷酸代谢",
+      "type": "comparison",
+      "front": "嘌呤与嘧啶从头合成的组装顺序有何不同？",
+      "back": "嘌呤环在核糖磷酸骨架上逐步构建，嘧啶先成环再连接核糖磷酸。",
+      "tags": [
+        "核苷酸代谢",
+        "示例"
+      ]
+    },
+    {
+      "id": "recall-11",
+      "subject": "植物营养学",
+      "chapter": "植物营养基础",
+      "type": "reasoning",
+      "front": "怎样用水培验证某元素的必需性？",
+      "back": "设置完全营养液、缺素和补回处理，比较能否完成生活史，并排除其他因素。",
+      "tags": [
+        "植物营养基础",
+        "示例"
+      ]
+    },
+    {
+      "id": "recall-12",
+      "subject": "植物营养学",
+      "chapter": "大量元素",
+      "type": "reasoning",
+      "front": "为什么缺氮常先出现老叶黄化？",
+      "back": "氮可从老叶转移至新叶，老叶叶绿素减少。",
+      "tags": [
+        "大量元素",
+        "示例"
+      ]
+    },
+    {
+      "id": "recall-13",
+      "subject": "植物营养学",
+      "chapter": "大量元素",
+      "type": "connection",
+      "front": "镁与叶绿素有什么关系？",
+      "back": "镁是叶绿素的中心金属离子。",
+      "tags": [
+        "大量元素",
+        "示例"
+      ]
+    },
+    {
+      "id": "recall-14",
+      "subject": "植物营养学",
+      "chapter": "微量元素",
+      "type": "comparison",
+      "front": "缺铁和缺镁引起的脉间黄化如何初步区分？",
+      "back": "缺铁常先见于幼叶，缺镁常先见于老叶。",
+      "tags": [
+        "微量元素",
+        "示例"
+      ]
+    },
+    {
+      "id": "recall-15",
+      "subject": "植物营养学",
+      "chapter": "微量元素",
+      "type": "memory",
+      "front": "硝酸还原酶需要哪种含金属辅因子？",
+      "back": "含钼辅因子。",
+      "tags": [
+        "微量元素",
+        "示例"
+      ]
+    },
+    {
+      "id": "recall-16",
+      "subject": "植物营养学",
+      "chapter": "植物与土壤的关系",
+      "type": "reasoning",
+      "front": "酸性土壤中磷有效性偏低的原因之一是什么？",
+      "back": "铁、铝氧化物可强烈吸附磷酸根。",
+      "tags": [
+        "植物与土壤的关系",
+        "示例"
+      ]
+    },
+    {
+      "id": "recall-17",
+      "subject": "植物营养学",
+      "chapter": "植物与土壤的关系",
+      "type": "memory",
+      "front": "土壤阳离子交换量反映什么？",
+      "back": "单位质量土壤可交换阳离子的电荷总量。",
+      "tags": [
+        "植物与土壤的关系",
+        "示例"
+      ]
+    },
+    {
+      "id": "recall-18",
+      "subject": "植物营养学",
+      "chapter": "养分吸收与运输",
+      "type": "comparison",
+      "front": "质流与扩散的驱动力有何差异？",
+      "back": "质流随水分整体移动，扩散源于化学势梯度。",
+      "tags": [
+        "养分吸收与运输",
+        "示例"
+      ]
+    },
+    {
+      "id": "recall-19",
+      "subject": "植物营养学",
+      "chapter": "养分吸收与运输",
+      "type": "connection",
+      "front": "根细胞质膜质子泵如何促进硝酸根吸收？",
+      "back": "消耗 ATP 将质子泵出，建立梯度，驱动质子与硝酸根同向运输。",
+      "tags": [
+        "养分吸收与运输",
+        "示例"
+      ]
+    },
+    {
+      "id": "recall-20",
+      "subject": "植物营养学",
+      "chapter": "肥料及合理施肥",
+      "type": "reasoning",
+      "front": "分次施氮为何有助于提高利用率？",
+      "back": "使供氮与作物需求更同步，减少一次过量施用造成的损失。",
+      "tags": [
+        "肥料及合理施肥",
+        "示例"
+      ]
+    }
+  ]
+}
