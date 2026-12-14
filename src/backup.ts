@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { schema, type Data } from "./core.ts";
+import { schema, migrate, type Data } from "./core.ts";
 const int = z.int().nonnegative(),
   name = z.string().trim().min(1).max(120),
   date = z.iso.datetime().transform((s) => new Date(s));
@@ -16,11 +16,35 @@ const card = z
     stability: z.number().nonnegative(),
   })
   .refine((c) => !c.reps || !!c.last_review);
+const civil = z.iso.date();
+const schedule = z
+  .object({
+    first: civil,
+    initial: int.min(1).max(3).optional(),
+    mastered: civil.optional(),
+    lastReview: civil.optional(),
+    pending: civil.optional(),
+    extra: civil.optional(),
+    rolling: civil.optional(),
+    forgotten: int,
+    tail: int.optional(),
+  })
+  .refine(
+    (s) =>
+      Boolean(s.mastered) === Boolean(s.rolling) && !!(s.pending || s.rolling),
+  );
 const format = z.object({
-  backupVersion: z.literal(1),
+  backupVersion: z.literal([1, 2]),
   data: z.object({
     rev: int,
-    rows: z.array(z.object({ item: schema, star: z.boolean(), card })),
+    rows: z.array(
+      z.object({
+        item: schema,
+        star: z.boolean(),
+        card,
+        schedule: schedule.optional(),
+      }),
+    ),
     groups: z.array(z.object({ subject: name, chapters: z.array(name) })),
     logs: z.array(
       z.object({
@@ -41,7 +65,7 @@ const format = z.object({
   }),
 });
 export function restore(s: string): Data {
-  let { data: d } = format.parse(JSON.parse(s));
+  let { data: d, backupVersion } = format.parse(JSON.parse(s));
   let groups = new Map(d.groups.map((g) => [g.subject, new Set(g.chapters)]));
   if (
     groups.size !== d.groups.length ||
@@ -50,5 +74,7 @@ export function restore(s: string): Data {
     d.rows.some(({ item: i }) => !groups.get(i.subject)?.has(i.chapter))
   )
     throw Error("ID 或分类冲突");
-  return d as Data;
+  if (backupVersion === 2 && d.rows.some((r) => r.card.reps && !r.schedule))
+    throw Error("缺少调度信息");
+  return migrate(d as Data);
 }

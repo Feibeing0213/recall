@@ -1,6 +1,6 @@
 import { openDB } from "idb";
 import example from "./example.json";
-import { empty, merge, schema, type Data } from "./core";
+import { migrate, empty, merge, schema, type Data } from "./core";
 const db = openDB("recall:" + new URL(".", location.href).pathname, 1, {
   upgrade(db, old) {
     if (old < 1) db.createObjectStore("data");
@@ -16,6 +16,13 @@ export async function load(): Promise<Data> {
       d,
       example.cards.map((c) => schema.parse(c)),
     );
+    await tx.store.put(d, "state");
+  } else if (
+    d.rows.some((r: Data["rows"][number]) => r.card.reps && !r.schedule)
+  ) {
+    migrate(d);
+    d.rev++;
+    await tx.store.put(d.rev, "rev");
     await tx.store.put(d, "state");
   }
   await tx.done;

@@ -1,6 +1,6 @@
 import { z } from "zod";
 import Papa from "papaparse";
-import { fsrs, createEmptyCard, type Card } from "ts-fsrs";
+import { createEmptyCard, type Card } from "ts-fsrs";
 export const types = {
   memory: "基础记忆",
   reasoning: "机制推理",
@@ -43,8 +43,25 @@ export const schema = z
     "遮挡卡需要图片及有效矩形",
   );
 export type Item = z.infer<typeof schema>;
-export type Row = { item: Item; card: Card; star: boolean };
-export type Grade = 1 | 2 | 3 | 4;
+export type Row = {
+  item: Item;
+  card: Card;
+  star: boolean;
+  schedule?: Schedule;
+};
+export type Grade = 1 | 2 | 3;
+export type Schedule = {
+  first: string;
+  initial?: Grade;
+  mastered?: string;
+  lastReview?: string;
+  pending?: string;
+  extra?: string;
+  rolling?: string;
+  forgotten: number;
+  tail?: number;
+};
+
 export type Data = {
   rev: number;
   rows: Row[];
@@ -52,7 +69,7 @@ export type Data = {
   logs: {
     id: string;
     time: number;
-    grade: Grade;
+    grade: Grade | 4;
     fresh: boolean;
     practice: boolean;
   }[];
@@ -161,28 +178,118 @@ export function csvText(items: Item[]) {
     )
   );
 }
-export const day = (t: number) => new Date(t).toDateString();
-export function plan(d: Data, t: number) {
-  let done = d.logs.filter((l) => !l.practice && day(l.time) === day(t));
-  let due = d.rows
-    .filter((r) => r.card.reps && +r.card.due <= t)
-    .sort((a, b) => +a.card.due - +b.card.due);
-  let fresh = d.rows
-    .filter((r) => !r.card.reps)
-    .slice(
-      0,
-      Math.max(0, d.prefs.newLimit - done.filter((l) => l.fresh).length),
-    );
-  return {
-    done,
-    queue: due.concat(fresh).slice(0, Math.max(0, d.prefs.limit - done.length)),
-  };
+// Store civil dates so midnight and daylight saving changes never shift a task.
+export function day(t: number, offset = 0) {
+  const date = new Date(t);
+  date.setDate(date.getDate() + offset);
+  return [
+    date.getFullYear(),
+    String(date.getMonth() + 1).padStart(2, "0"),
+    String(date.getDate()).padStart(2, "0"),
+  ].join("-");
 }
-export const options = (row: Row, t: number, p: Data["prefs"]) =>
-  fsrs({ request_retention: p.retention / 100, enable_fuzz: false }).repeat(
-    row.card,
-    new Date(t),
-  );
+export function dates(s?: Schedule) {
+  return [s?.pending, s?.extra, s?.rolling]
+    .filter((v): v is string => !!v)
+    .sort();
+}
+export function category(s: Schedule, today: string) {
+  const due = dates(s)[0];
+  if (!due || due > today) return;
+  if (due < today) return "逾期复习";
+  if (s.pending === today) return "今日巩固";
+  return s.extra === today ? "昨日强化" : "三天滚动";
+}
+export function plan(d: Data, t: number) {
+  const today = day(t);
+  const learned = d.rows.filter((r) => r.schedule?.first === today).length;
+  const fresh = d.rows
+    .filter((r) => !r.schedule)
+    .slice(0, Math.max(0, d.prefs.newLimit - learned));
+  const queue = d.rows
+    .filter((r) => r.schedule && category(r.schedule, today))
+    .sort(
+      (a, b) =>
+        (a.schedule!.tail ?? 0) - (b.schedule!.tail ?? 0) ||
+        dates(a.schedule)[0].localeCompare(dates(b.schedule)[0]),
+    );
+  const reviewed = d.rows.filter(
+    (r) => r.schedule?.lastReview === today && !category(r.schedule, today),
+  ).length;
+  return { fresh, learned, queue, reviewed, today };
+}
+// Replay official v1 grades, retaining the original log and FSRS snapshot.
+export function migrate(d: Data) {
+  const history = new Map<string, Data["logs"]>();
+  for (const l of d.logs) {
+    if (l.practice) continue;
+    if (l.fresh || !history.has(l.id)) history.set(l.id, []);
+    history.get(l.id)!.push(l);
+  }
+  for (const r of d.rows) {
+    if (r.schedule || !r.card.reps) continue;
+    const logs = (history.get(r.item.id) ?? []).slice(-r.card.reps);
+    const first = logs[0],
+      last = logs.at(-1);
+    const t = first?.time ?? +r.card.last_review!;
+    const s: Schedule = {
+      first: day(t),
+      forgotten: logs.filter((l) => l.grade === 1).length,
+    };
+    if (first) s.initial = first.grade === 4 ? 3 : first.grade;
+    if (logs.length > 1 || !last) s.lastReview = day(last?.time ?? t);
+    const successes = logs.filter((l) => l.grade >= 3);
+    if (successes.length) {
+      s.mastered = day(successes[0].time);
+      s.rolling = day(successes.at(-1)!.time, 3);
+    }
+    if (!last || last.grade < 3) s.pending = day(last?.time ?? t);
+    if (first?.grade === 1 && !successes.some((l) => day(l.time) > s.first))
+      s.extra = day(t, 1);
+    r.schedule = s;
+  }
+  return d;
+}
+export function advance(
+  old: Schedule | undefined,
+  grade: Grade,
+  t: number,
+  order: number,
+): Schedule {
+  const today = day(t);
+  if (!old) {
+    const s: Schedule = {
+      first: today,
+      initial: grade,
+      forgotten: grade === 1 ? 1 : 0,
+    };
+    if (grade === 1) s.extra = day(t, 1);
+    if (grade === 3) {
+      s.mastered = today;
+      s.rolling = day(t, 3);
+    } else s.pending = today;
+    return s;
+  }
+  const s = { ...old, lastReview: today };
+  if (grade !== 3) {
+    if (grade === 1) s.forgotten++;
+    s.tail = order;
+    return s;
+  }
+  delete s.tail;
+  delete s.pending;
+  if (s.extra && s.extra <= today) delete s.extra;
+  if (!s.mastered || !s.rolling || s.rolling <= today) s.rolling = day(t, 3);
+  s.mastered ??= today;
+  return s;
+}
+export function hint(old: Schedule | undefined, g: Grade, t: number) {
+  if (g !== 3) return !old && g === 1 ? "今日＋明日" : "今日复习";
+  const next = advance(old, g, t, 0);
+  if (next.extra === day(t, 1)) return "明日巩固";
+  if (next.rolling === day(t, 3)) return "3 天后复习";
+  return next.rolling!.slice(5) + " 复习";
+}
 export function rate(
   d: Data,
   id: string,
@@ -190,13 +297,20 @@ export function rate(
   time: number,
   practice = false,
 ) {
-  let r = d.rows.find((r) => r.item.id === id)!;
-  let previous = r.card;
-  if (!practice) r.card = options(r, time, d.prefs)[grade].card;
-  d.logs.push({ id, grade, time, fresh: !previous.reps, practice });
-  return previous;
+  if (![1, 2, 3].includes(grade)) throw Error("无效评分");
+  const r = d.rows.find((r) => r.item.id === id)!;
+  const previous = r.schedule;
+  if (!practice) {
+    if (previous && !category(previous, day(time)))
+      throw Error("该卡今天没有待复习任务");
+    r.schedule = advance(previous, grade, time, d.logs.length + 1);
+  }
+  d.logs.push({ id, grade, time, fresh: !previous, practice });
+  return { previous };
 }
-export function undo(d: Data, previous: Card) {
-  let l = d.logs.pop()!;
-  d.rows.find((r) => r.item.id === l.id)!.card = previous;
+export function undo(d: Data, snapshot: ReturnType<typeof rate>) {
+  const l = d.logs.pop()!;
+  const r = d.rows.find((r) => r.item.id === l.id)!;
+  if (snapshot.previous) r.schedule = snapshot.previous;
+  else delete r.schedule;
 }

@@ -141,10 +141,13 @@ try {
     }
   }
   await click("今日复习");
-  await click("开始复习");
+  await click(legacy ? "开始复习" : "开始学习");
   await click("显示答案");
   await fit();
-  await p.locator("footer button").nth(3).click();
+  await p
+    .locator("footer button")
+    .nth(legacy ? 3 : 2)
+    .click();
   await click("撤销");
   await p.getByText(/肽键/).waitFor();
   await click("显示答案");
@@ -158,7 +161,7 @@ try {
   await click("知识库");
   await p.getByLabel("切换收藏").first().click();
   await click("设置");
-  await p.locator('input[name="retention"]').fill("88");
+  if (legacy) await p.locator('input[name="retention"]').fill("88");
   await click("保存设置");
   await p.getByText("已保存").waitFor();
   await click("知识库");
@@ -218,8 +221,17 @@ try {
     await p.getByText("Recall v" + pkg.version, { exact: true }).waitFor();
   }
   const upgraded = await backup();
-  a.deepEqual(upgraded.data, restored.data);
-  a.equal(upgraded.data.prefs.retention, 88);
+  a.equal(upgraded.backupVersion, 2);
+  if (legacy) {
+    const { schedule, ...unchanged } = upgraded.data.rows[0];
+    a.equal(schedule.initial, 1);
+    a.ok(schedule.pending && schedule.extra && !schedule.rolling);
+    const copy = structuredClone(upgraded.data);
+    copy.rows[0] = unchanged;
+    copy.rev--;
+    a.deepEqual(copy, restored.data);
+  } else a.deepEqual(upgraded.data, restored.data);
+  a.equal(upgraded.data.prefs.retention, legacy ? 88 : 90);
   a.equal(upgraded.data.logs[0].grade, 1);
   a.equal(upgraded.data.rows[0].star, true);
   version = 3;
@@ -240,7 +252,12 @@ try {
     await p.evaluate(() => getComputedStyle(document.body).backgroundColor),
     "rgb(25, 30, 27)",
   );
-  await click("开始复习");
+  await p.screenshot({ path: "work/today.png" });
+  for (const width of [320, 375, 390, 430]) {
+    await p.setViewportSize({ width, height: 844 });
+    await fit();
+  }
+  await click("继续学习");
   await p.locator("[data-mask]").waitFor();
   await p.locator(".katex").waitFor();
   await p.locator(".rich strong").waitFor();
@@ -252,7 +269,57 @@ try {
   await p.getByText(/为什么酶/).waitFor();
   await click("退出");
   await click("设置");
-  a.equal((await backup()).data.logs.length, 2);
+  const learned = await backup();
+  a.equal(learned.data.logs.length, 2);
+  a.ok(learned.data.rows[1].schedule.rolling);
+  await click("今日复习");
+  await click("开始复习");
+  await p.getByText(/肽键/).waitFor();
+  await click("显示答案");
+  a.equal(await p.locator("footer button").count(), 3);
+  await p.locator("footer button").nth(1).click();
+  await click("显示答案");
+  await p.locator("footer button").nth(2).click();
+  await p.getByText("本轮完成").waitFor();
+  await click("撤销");
+  await click("退出");
+  await ctx.close();
+  await launch(true);
+  await click("继续学习");
+  await p.getByText(/为什么酶/).waitFor();
+  await click("退出");
+  await click("继续复习");
+  await p.getByText(/肽键/).waitFor();
+  await click("显示答案");
+  await p.locator("footer button").nth(2).click();
+  await click("返回");
+  await click("设置");
+  const finished = await backup();
+  a.ok(
+    finished.data.rows[0].schedule.extra &&
+      finished.data.rows[0].schedule.rolling,
+  );
+  a.equal(finished.data.logs.length, 4);
+  // Finish the daily round, hand off to review and verify interleaving offline.
+  await p.locator('input[name="newLimit"]').fill("4");
+  await click("保存设置");
+  await p.getByText("已保存").waitFor();
+  await click("今日复习");
+  await click("继续学习");
+  for (const g of [0, 1]) {
+    await click("显示答案");
+    await p.locator("footer button").nth(g).click();
+  }
+  await p.getByText(/首次学习已完成/).waitFor();
+  await click("开始复习");
+  await p.getByText(/为什么酶/).waitFor();
+  await click("显示答案");
+  await p.locator("footer button").first().click();
+  await p.getByText(/转氨酶常用/).waitFor();
+  await click("退出");
+  await p.reload();
+  await click("继续复习");
+  await p.getByText(/转氨酶常用/).waitFor();
   console.log(
     "update, offline relaunch, dark, rich text, occlusion, persistence passed",
   );

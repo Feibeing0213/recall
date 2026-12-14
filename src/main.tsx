@@ -6,8 +6,6 @@ import {
   ChartNoAxesColumn,
   Settings,
   Flame,
-  CheckCheck,
-  Sparkles,
   ArrowRight,
   Dna,
   Sprout,
@@ -19,7 +17,8 @@ import {
 import { load, save } from "./db";
 import {
   plan,
-  options,
+  category,
+  hint,
   rate,
   undo,
   day,
@@ -34,7 +33,7 @@ import { Picture, Rich } from "./rich";
 import { Update } from "./update";
 import "./style.css";
 const titles = ["今日复习", "知识库", "学习统计", "设置"];
-const labels = ["忘记", "困难", "记得", "简单"];
+const labels = ["忘记", "模糊", "记得"];
 function App({ initial }: { initial: Data }) {
   let [d, D] = useState(initial),
     [tab, B] = useState(0),
@@ -44,7 +43,12 @@ function App({ initial }: { initial: Data }) {
       ids: string[];
       practice: boolean;
       index: number;
-      previous?: Row["card"];
+      learning: boolean;
+      previous?: {
+        snapshot: ReturnType<typeof rate>;
+        ids: string[];
+        index: number;
+      };
     }>(),
     [flip, H] = useState(0);
   const lock = useRef(false);
@@ -65,12 +69,25 @@ function App({ initial }: { initial: Data }) {
     }
   }
   useEffect(() => {
-    const timer = setInterval(() => Tick(Date.now()), 10000);
-    return () => clearInterval(timer);
+    let timer: number;
+    const refresh = () => {
+      clearTimeout(timer);
+      const current = new Date();
+      Tick(+current);
+      const midnight = new Date(current);
+      midnight.setHours(24, 0, 0, 0);
+      timer = window.setTimeout(refresh, +midnight - +current + 50);
+    };
+    refresh();
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      clearTimeout(timer);
+      document.removeEventListener("visibilitychange", refresh);
+    };
   }, []);
   document.documentElement.dataset.theme = d.prefs.theme;
   document.documentElement.style.setProperty("--font", d.prefs.size + "px");
-  let { queue, done } = plan(d, now);
+  let { queue, fresh, learned, reviewed, today } = plan(d, now);
   let streak = 0,
     days = new Set(d.logs.map((l) => day(l.time))),
     date = new Date(now);
@@ -81,28 +98,44 @@ function App({ initial }: { initial: Data }) {
   }
   function start(rows: Row[], practice = false) {
     if (!rows.length) return alert("暂无可练习卡片");
-    R({ ids: rows.map((r) => r.item.id), practice, index: 0 });
+    R({
+      ids: rows.map((r) => r.item.id),
+      practice,
+      learning: !practice && !rows[0].schedule,
+      index: 0,
+    });
     H(0);
     scrollTo(0, 0);
   }
   if (session) {
-    let { ids, index, practice, previous } = session,
-      r = d.rows.find((r) => r.item.id === ids[index]),
+    let { ids, index, practice, previous, learning } = session,
+      r = d.rows.find((r) => r.item.id === ids[0]),
       i = r?.item;
-    let opts = r && flip && !practice ? options(r, flip, d.prefs) : null;
+    const completed = practice ? index : learning ? learned : reviewed;
+    const total = practice
+      ? index + ids.length
+      : completed + (learning ? fresh : queue).length;
     return (
       <main className="study">
         <header>
           <button aria-label="退出" onClick={() => R(undefined)}>
             <X />
           </button>
-          {practice ? "强化练习" : "今日复习"} ·{" "}
-          {Math.min(index + 1, ids.length)} / {ids.length}
+          {practice ? "强化练习" : learning ? "首次学习" : "复习巩固"} ·{" "}
+          {Math.min(completed + 1, total)} / {total}
           <button
             disabled={!previous}
             onClick={async () => {
-              if (previous && (await commit((x) => undo(x, previous)))) {
-                R({ ...session, index: index - 1, previous: undefined });
+              if (
+                previous &&
+                (await commit((x) => undo(x, previous.snapshot)))
+              ) {
+                R({
+                  ...session,
+                  index: previous.index,
+                  ids: previous.ids,
+                  previous: undefined,
+                });
                 H(0);
               }
             }}
@@ -111,7 +144,7 @@ function App({ initial }: { initial: Data }) {
             撤销
           </button>
         </header>
-        <progress value={index} max={ids.length} />
+        <progress value={completed} max={total || 1} />
         {i ? (
           <>
             <section
@@ -151,23 +184,34 @@ function App({ initial }: { initial: Data }) {
             </section>
             <footer>
               {flip ? (
-                <div className="grid grid-cols-4 gap-2">
+                <div className="grid grid-cols-3 gap-2">
                   {labels.map((v, j) => {
-                    let grade = (j + 1) as Grade,
-                      m = opts
-                        ? Math.round((+opts[grade].card.due - flip) / 60000)
-                        : 0;
+                    const grade = (j + 1) as Grade;
                     return (
                       <button
                         key={v}
                         onClick={async () => {
-                          let prev: Row["card"] | undefined;
+                          let snapshot!: ReturnType<typeof rate>;
                           if (
                             await commit((x) => {
-                              prev = rate(x, i.id, grade, Date.now(), practice);
+                              snapshot = rate(
+                                x,
+                                i.id,
+                                grade,
+                                Date.now(),
+                                practice,
+                              );
                             })
                           ) {
-                            R({ ...session, index: index + 1, previous: prev });
+                            const retry = !practice && !learning && grade !== 3;
+                            const next = ids.slice(1);
+                            if (retry) next.push(i.id);
+                            R({
+                              ...session,
+                              ids: next,
+                              index: index + (retry ? 0 : 1),
+                              previous: { snapshot, ids, index },
+                            });
                             H(0);
                             Tick(Date.now());
                             scrollTo(0, 0);
@@ -176,13 +220,9 @@ function App({ initial }: { initial: Data }) {
                       >
                         {v}
                         <small>
-                          {m
-                            ? m < 60
-                              ? m + " 分钟"
-                              : m < 1440
-                                ? Math.round(m / 60) + " 小时"
-                                : Math.round(m / 1440) + " 天"
-                            : ["Again", "Hard", "Good", "Easy"][j]}
+                          {practice
+                            ? "独立练习"
+                            : hint(r?.schedule, grade, now)}
                         </small>
                       </button>
                     );
@@ -202,11 +242,26 @@ function App({ initial }: { initial: Data }) {
           <section>
             <h2>本轮完成</h2>
             <p>
-              已复习 {index} 张{practice ? " · 未改变复习计划" : ""}
+              {learning ? "已学习" : "已复习"} {index} 张
+              {practice ? " · 未改变复习计划" : ""}
             </p>
-            <button className="primary" onClick={() => R(undefined)}>
-              返回
-            </button>
+            {!practice && learning && fresh.length > 0 && (
+              <button
+                className="primary"
+                onClick={() => start(fresh.slice(0, n || undefined))}
+              >
+                继续学习
+              </button>
+            )}
+            {!practice && learning && !fresh.length && queue.length > 0 && (
+              <>
+                <p>首次学习已完成，还有 {queue.length} 张待巩固。</p>
+                <button className="primary" onClick={() => start(queue)}>
+                  开始复习
+                </button>
+              </>
+            )}
+            <button onClick={() => R(undefined)}>返回</button>
           </section>
         )}
       </main>
@@ -227,7 +282,15 @@ function App({ initial }: { initial: Data }) {
           })}
         </span>
       </header>
-      <h1>{titles[tab]}</h1>
+      <div className="flex items-center justify-between">
+        <h1>{titles[tab]}</h1>
+        {tab === 0 && (
+          <span className="flex items-center gap-1">
+            <Flame size={17} />
+            连续学习 {streak} 天
+          </span>
+        )}
+      </div>
       {(tab === 0 || tab === 3) && <Update settings={tab === 3} />}
       {tab === 0 && (
         <>
@@ -235,10 +298,18 @@ function App({ initial }: { initial: Data }) {
             <div className="hero">
               <div className="land" />
               <div className="relative">
-                当前待复习
+                今日待学习
                 <div className="my-3">
-                  <b>{queue.length}</b>　张
+                  <b>{fresh.length}</b> 张待学
                 </div>
+                <div>
+                  计划新卡 {fresh.length + learned} 张　已学习 {learned} 张
+                </div>
+                <progress
+                  className="mt-2 mb-4"
+                  value={learned}
+                  max={learned + fresh.length || 1}
+                />
                 <div className="flex gap-2 mb-4">
                   {[5, 10, 20, 0].map((v) => (
                     <button
@@ -252,59 +323,90 @@ function App({ initial }: { initial: Data }) {
                 </div>
                 <button
                   className="go"
-                  disabled={!queue.length}
-                  onClick={() => start(queue.slice(0, n || undefined))}
+                  disabled={!fresh.length}
+                  onClick={() => start(fresh.slice(0, n || undefined))}
                 >
-                  {queue.length
-                    ? "开始复习"
+                  {fresh.length
+                    ? learned
+                      ? "继续学习"
+                      : "开始学习"
                     : d.rows.length
-                      ? "当前已完成"
+                      ? "今日学习已完成"
                       : "请先添加闪卡"}{" "}
                   <ArrowRight size={20} />
                 </button>
               </div>
             </div>
-            <section className="metrics">
-              {[CheckCheck, Sparkles, Flame].map((Icon, j) => (
-                <div key={j}>
-                  <Icon size={20} />
-                  <h2>
-                    {
-                      [
-                        done.length,
-                        queue.filter((r) => !r.card.reps).length,
-                        streak,
-                      ][j]
-                    }{" "}
-                    <span>{j === 2 ? "天" : "张"}</span>
-                  </h2>
-                  {["今日已完成", "待学新卡", "连续学习"][j]}
-                </div>
-              ))}
+            <section className="reviewPanel">
+              <h2>今日待复习</h2>
+              <div className="flex items-center justify-between">
+                <span>
+                  剩余{" "}
+                  <span className="text-2xl font-semibold">{queue.length}</span>{" "}
+                  张
+                </span>
+                已完成 {reviewed} / {reviewed + queue.length}
+              </div>
+              <progress
+                className="my-3"
+                value={reviewed}
+                max={reviewed + queue.length || 1}
+              />
+              <div className="grid grid-cols-2 gap-2 my-3">
+                {["今日巩固", "昨日强化", "三天滚动", "逾期复习"].map(
+                  (label) => (
+                    <div key={label}>
+                      {label}{" "}
+                      <span className="ml-1 font-semibold">
+                        {
+                          queue.filter(
+                            (r) => category(r.schedule!, today) === label,
+                          ).length
+                        }
+                      </span>
+                    </div>
+                  ),
+                )}
+              </div>
+              <button
+                className="primary w-full"
+                disabled={!queue.length}
+                onClick={() => start(queue)}
+              >
+                {!queue.length
+                  ? "暂无待复习"
+                  : reviewed ||
+                      queue.some((r) => r.schedule?.lastReview === today)
+                    ? "继续复习"
+                    : "开始复习"}{" "}
+                <ArrowRight size={18} />
+              </button>
             </section>
           </div>
           <section>
             <h2>课程进度</h2>
             {d.groups.map(({ subject }, j) => {
-              let rows = queue.filter((r) => r.item.subject === subject),
+              let newRows = fresh.filter((r) => r.item.subject === subject),
+                rows = queue.filter((r) => r.item.subject === subject),
                 total = d.rows.filter((r) => r.item.subject === subject),
-                learned = total.filter((r) => r.card.reps).length;
+                learned = total.filter((r) => r.schedule).length;
               return (
                 <article key={subject} className="flex items-center gap-3">
                   <div className="badge">{j % 2 ? <Sprout /> : <Dna />}</div>
                   <div className="flex-1">
                     {subject}
                     <small>
-                      已学 {learned} / {total.length} 张
+                      已学 {learned} / {total.length} 张 · 待学 {newRows.length}
                     </small>
                     <progress value={learned} max={total.length || 1} />
                   </div>
                   <button
                     className="plain"
-                    disabled={!rows.length}
-                    onClick={() => start(rows)}
+                    disabled={!rows.length && !newRows.length}
+                    onClick={() => start(newRows.length ? newRows : rows)}
                   >
-                    {rows.length} 待复习 <ChevronRight size={16} />
+                    {newRows.length ? "学习" : rows.length + " 待复习"}{" "}
+                    <ChevronRight size={16} />
                   </button>
                 </article>
               );

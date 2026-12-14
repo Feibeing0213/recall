@@ -398,3 +398,39 @@ footer small {
     border-top: 1px solid var(--border);
   }
 }
+
+footer button:nth-child(2) {
+  background: #fcf0cb;
+  color: #795416;
+}
+footer button {
+  min-height: 64px;
+  font-size: 17px;
+}
+.reviewPanel {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+.reviewPanel .grid > div {
+  background: var(--bg);
+  border-radius: 12px;
+  padding: 8px;
+  font-size: 14px;
+  text-align: center;
+}
+.reviewPanel button {
+  min-height: 51px;
+  font-size: 17px;
+}
+.hero progress::-webkit-progress-bar {
+  background: #ffffff40;
+}
+.hero progress::-webkit-progress-value {
+  background: #e0ecd4;
+}
+@media (min-width: 750px) {
+  .dashboard {
+    grid-template-columns: 1fr 1fr;
+  }
+}

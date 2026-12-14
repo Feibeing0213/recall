@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { day, type Data, type Row } from "./core";
+import { dates as taskDates, day, type Data, type Row } from "./core";
 import { download, read, type Props } from "./library";
 import { restore } from "./backup";
 function missed(d: Data, since = 0) {
@@ -27,7 +27,7 @@ export function Practice({
   return (
     <section>
       <h2>强化练习</h2>
-      <small>独立练习，不改变 FSRS 计划</small>
+      <small>独立练习，不改变 三天复习计划</small>
       <div className="flex gap-2 flex-wrap my-3">
         {["近 7 天错题", "高频遗忘", "我的收藏", "随机 10 张"].map((v, j) => (
           <button
@@ -103,8 +103,7 @@ export function Stats({ d }: { d: Data }) {
     let datesList = future ? dates(1, 7) : dates(1 - n, n);
     let vals = datesList.map((t) =>
       future
-        ? d.rows.filter((r) => r.card.reps && day(+r.card.due) === day(+t))
-            .length
+        ? d.rows.filter((r) => taskDates(r.schedule).includes(day(+t))).length
         : counts.get(day(+t)) || 0,
     );
     return (
@@ -194,7 +193,7 @@ export function Stats({ d }: { d: Data }) {
       </section>
       <section>
         <h2>章节状态</h2>
-        <small>未学 / 学习中 / 复习中 / 重新学习</small>
+        <small>未学 / 待首次掌握 / 滚动复习 / 再次巩固</small>
         {d.groups.map((g) => {
           let rows = d.rows.filter((r) => r.item.subject === g.subject);
           return (
@@ -207,7 +206,15 @@ export function Stats({ d }: { d: Data }) {
                     .map(
                       (s) =>
                         rows.filter(
-                          (r) => r.item.chapter === c && r.card.state === s,
+                          (r) =>
+                            r.item.chapter === c &&
+                            (!r.schedule
+                              ? 0
+                              : !r.schedule.mastered
+                                ? 1
+                                : r.schedule.tail
+                                  ? 3
+                                  : 2) === s,
                         ).length,
                     )
                     .join(" / ")}
@@ -231,6 +238,7 @@ export function Prefs({ d, commit }: Props) {
     <>
       <section>
         <h2>复习偏好</h2>
+        <small>记得后每 3 个自然日复习。首次忘记的卡片次日额外巩固。</small>
         <form
           key={d.rev}
           onSubmit={async (e) => {
@@ -238,12 +246,7 @@ export function Prefs({ d, commit }: Props) {
             let data = new FormData(e.currentTarget);
             if (
               await commit((x) => {
-                for (let k of [
-                  "limit",
-                  "newLimit",
-                  "size",
-                  "retention",
-                ] as const)
+                for (let k of ["newLimit", "size"] as const)
                   x.prefs[k] = Number(data.get(k));
                 x.prefs.theme = String(data.get("theme"));
               })
@@ -251,22 +254,15 @@ export function Prefs({ d, commit }: Props) {
               M("已保存");
           }}
         >
-          {(["newLimit", "limit", "retention", "size"] as const).map((k, i) => (
+          {(["newLimit", "size"] as const).map((k, i) => (
             <label key={k}>
-              {
-                [
-                  "每日新卡上限",
-                  "每日正式评分上限（含新卡）",
-                  "目标保留率 %",
-                  "卡片字号 px",
-                ][i]
-              }
+              {["每日新卡上限", "卡片字号 px"][i]}
               <input
                 type="number"
                 required
                 name={k}
-                min={[0, 0, 70, 14][i]}
-                max={[9999, 9999, 99, 32][i]}
+                min={[0, 14][i]}
+                max={[9999, 32][i]}
                 defaultValue={d.prefs[k]}
               />
             </label>
@@ -284,7 +280,7 @@ export function Prefs({ d, commit }: Props) {
         <h2>本地数据</h2>
         <p>清理网站数据可能丢失题库及记录，请定期导出完整备份。</p>
         <button
-          onClick={() => download("backup.json", { backupVersion: 1, data: d })}
+          onClick={() => download("backup.json", { backupVersion: 2, data: d })}
         >
           导出完整备份
         </button>{" "}
