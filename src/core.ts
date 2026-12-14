@@ -57,7 +57,12 @@ export type Schedule = {
   lastReview?: string;
   pending?: string;
   extra?: string;
+  // rolling retains the old due-date key; mastered is the first successful recall.
   rolling?: string;
+  stage?: number;
+  interval?: number;
+  worst?: 1 | 2;
+  completed?: string;
   forgotten: number;
   tail?: number;
 };
@@ -74,6 +79,7 @@ export type Data = {
     practice: boolean;
   }[];
   prefs: {
+    intervals: number[];
     theme: string;
     size: number;
     retention: number;
@@ -86,7 +92,14 @@ export const empty = (): Data => ({
   rows: [],
   groups: [],
   logs: [],
-  prefs: { theme: "auto", size: 18, retention: 90, newLimit: 20, limit: 100 },
+  prefs: {
+    intervals: [3, 7, 14],
+    theme: "auto",
+    size: 18,
+    retention: 90,
+    newLimit: 20,
+    limit: 100,
+  },
 });
 export function group(d: Data, s: string, c?: string) {
   let g = d.groups.find((x) => x.subject === s);
@@ -197,8 +210,8 @@ export function category(s: Schedule, today: string) {
   const due = dates(s)[0];
   if (!due || due > today) return;
   if (due < today) return "逾期复习";
-  if (s.pending === today) return "今日巩固";
-  return s.extra === today ? "昨日强化" : "三天滚动";
+  if (s.worst || s.pending === today) return "今日巩固";
+  return s.extra === today ? "昨日强化" : "长期复习";
 }
 export function plan(d: Data, t: number) {
   const today = day(t);
@@ -218,8 +231,19 @@ export function plan(d: Data, t: number) {
   ).length;
   return { fresh, learned, queue, reviewed, today };
 }
+function unfinishedWorst(logs: Data["logs"], due: string): 1 | 2 | undefined {
+  let worst: 1 | 2 | undefined;
+  for (let j = logs.length - 1; j >= 0; j--) {
+    const l = logs[j];
+    if (l.grade >= 3 || day(l.time) < due) break;
+    if (l.grade === 1) return 1;
+    worst = 2;
+  }
+  return worst;
+}
 // Replay official v1 grades, retaining the original log and FSRS snapshot.
 export function migrate(d: Data) {
+  d.prefs.intervals ??= [3, 7, 14];
   const history = new Map<string, Data["logs"]>();
   for (const l of d.logs) {
     if (l.practice) continue;
@@ -227,6 +251,13 @@ export function migrate(d: Data) {
     history.get(l.id)!.push(l);
   }
   for (const r of d.rows) {
+    if (r.schedule?.rolling && !r.schedule.stage) {
+      const s = r.schedule;
+      s.stage = 1;
+      s.interval = 3;
+      if (s.tail)
+        s.worst = unfinishedWorst(history.get(r.item.id) ?? [], s.rolling!);
+    }
     if (r.schedule || !r.card.reps) continue;
     const logs = (history.get(r.item.id) ?? []).slice(-r.card.reps);
     const first = logs[0],
@@ -241,20 +272,38 @@ export function migrate(d: Data) {
     const successes = logs.filter((l) => l.grade >= 3);
     if (successes.length) {
       s.mastered = day(successes[0].time);
+      s.stage = 1;
+      s.interval = 3;
       s.rolling = day(successes.at(-1)!.time, 3);
     }
-    if (!last || last.grade < 3) s.pending = day(last?.time ?? t);
+    if (!last || last.grade < 3) {
+      s.pending = day(last?.time ?? t);
+      if (s.rolling) s.worst = unfinishedWorst(logs, s.rolling);
+    }
     if (first?.grade === 1 && !successes.some((l) => day(l.time) > s.first))
       s.extra = day(t, 1);
     r.schedule = s;
   }
   return d;
 }
+export const intervalSchema = z.array(z.int().min(1).max(36500)).min(1);
+function assign(s: Schedule, stage: number, days: number, t: number) {
+  s.stage = stage;
+  s.interval = days;
+  s.rolling = day(t, days);
+}
+export function restart(d: Data, id: string, time: number) {
+  const s = d.rows.find((r) => r.item.id === id)?.schedule;
+  if (!s?.completed) throw Error("仅可重新安排已掌握卡片");
+  delete s.completed;
+  assign(s, 1, d.prefs.intervals[0], time);
+}
 export function advance(
   old: Schedule | undefined,
   grade: Grade,
   t: number,
   order: number,
+  intervals: number[] = [3, 7, 14],
 ): Schedule {
   const today = day(t);
   if (!old) {
@@ -266,28 +315,51 @@ export function advance(
     if (grade === 1) s.extra = day(t, 1);
     if (grade === 3) {
       s.mastered = today;
-      s.rolling = day(t, 3);
+      assign(s, 1, intervals[0], t);
     } else s.pending = today;
     return s;
   }
   const s = { ...old, lastReview: today };
   if (grade !== 3) {
     if (grade === 1) s.forgotten++;
+    // An extra-only attempt has no effect on a future long-term task.
+    if (s.rolling && s.rolling <= today && (!s.worst || grade < s.worst))
+      s.worst = grade;
     s.tail = order;
     return s;
   }
   delete s.tail;
   delete s.pending;
   if (s.extra && s.extra <= today) delete s.extra;
-  if (!s.mastered || !s.rolling || s.rolling <= today) s.rolling = day(t, 3);
-  s.mastered ??= today;
+  if (!s.mastered) {
+    s.mastered = today;
+    assign(s, 1, intervals[0], t);
+  } else if (s.rolling && s.rolling <= today) {
+    const stage = s.stage!;
+    if (s.worst === 1) assign(s, 1, intervals[0], t);
+    else if (s.worst === 2) assign(s, stage, s.interval!, t);
+    else if (stage >= intervals.length) {
+      s.completed = today;
+      delete s.stage;
+      delete s.interval;
+      delete s.rolling;
+    } else assign(s, stage + 1, intervals[stage], t);
+    delete s.worst;
+  }
   return s;
 }
-export function hint(old: Schedule | undefined, g: Grade, t: number) {
+export function hint(
+  old: Schedule | undefined,
+  g: Grade,
+  t: number,
+  intervals: number[] = [3, 7, 14],
+) {
   if (g !== 3) return !old && g === 1 ? "今日＋明日" : "今日复习";
-  const next = advance(old, g, t, 0);
+  const next = advance(old, g, t, 0, intervals);
+  if (next.completed) return "完成计划";
   if (next.extra === day(t, 1)) return "明日巩固";
-  if (next.rolling === day(t, 3)) return "3 天后复习";
+  if (next.interval && next.rolling === day(t, next.interval))
+    return next.interval + " 天后复习";
   return next.rolling!.slice(5) + " 复习";
 }
 export function rate(
@@ -303,7 +375,13 @@ export function rate(
   if (!practice) {
     if (previous && !category(previous, day(time)))
       throw Error("该卡今天没有待复习任务");
-    r.schedule = advance(previous, grade, time, d.logs.length + 1);
+    r.schedule = advance(
+      previous,
+      grade,
+      time,
+      d.logs.length + 1,
+      d.prefs.intervals,
+    );
   }
   d.logs.push({ id, grade, time, fresh: !previous, practice });
   return { previous };

@@ -18,7 +18,12 @@ export async function load(): Promise<Data> {
     );
     await tx.store.put(d, "state");
   } else if (
-    d.rows.some((r: Data["rows"][number]) => r.card.reps && !r.schedule)
+    !d.prefs.intervals ||
+    d.rows.some(
+      (r: Data["rows"][number]) =>
+        (r.card.reps && !r.schedule) ||
+        (r.schedule?.rolling && !r.schedule.stage),
+    )
   ) {
     migrate(d);
     d.rev++;

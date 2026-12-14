@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { schema, migrate, type Data } from "./core.ts";
+import { intervalSchema, schema, migrate, type Data } from "./core.ts";
 const int = z.int().nonnegative(),
   name = z.string().trim().min(1).max(120),
   date = z.iso.datetime().transform((s) => new Date(s));
@@ -26,15 +26,31 @@ const schedule = z
     pending: civil.optional(),
     extra: civil.optional(),
     rolling: civil.optional(),
+    stage: int.positive().optional(),
+    interval: int.positive().max(36500).optional(),
+    worst: z.literal([1, 2]).optional(),
+    completed: civil.optional(),
     forgotten: int,
     tail: int.optional(),
   })
-  .refine(
-    (s) =>
-      Boolean(s.mastered) === Boolean(s.rolling) && !!(s.pending || s.rolling),
+  .refine((s) =>
+    s.completed
+      ? !!s.mastered &&
+        !s.pending &&
+        !s.rolling &&
+        !s.extra &&
+        !s.stage &&
+        !s.interval &&
+        !s.worst &&
+        !s.tail
+      : Boolean(s.mastered) === Boolean(s.rolling) &&
+        !!(s.pending || s.rolling) &&
+        !!s.stage === !!s.interval &&
+        (!s.stage || !!s.rolling) &&
+        (!s.worst || !!s.stage),
   );
 const format = z.object({
-  backupVersion: z.literal([1, 2]),
+  backupVersion: z.literal([1, 2, 3]),
   data: z.object({
     rev: int,
     rows: z.array(
@@ -56,6 +72,7 @@ const format = z.object({
       }),
     ),
     prefs: z.object({
+      intervals: intervalSchema.optional(),
       theme: z.enum(["auto", "dark", "light"]),
       size: int.min(14).max(32),
       limit: int.max(9999),
@@ -74,7 +91,13 @@ export function restore(s: string): Data {
     d.rows.some(({ item: i }) => !groups.get(i.subject)?.has(i.chapter))
   )
     throw Error("ID 或分类冲突");
-  if (backupVersion === 2 && d.rows.some((r) => r.card.reps && !r.schedule))
+  if (backupVersion >= 2 && d.rows.some((r) => r.card.reps && !r.schedule))
     throw Error("缺少调度信息");
+  if (
+    backupVersion === 3 &&
+    (!d.prefs.intervals ||
+      d.rows.some((r) => r.schedule?.rolling && !r.schedule.stage))
+  )
+    throw Error("缺少阶段参数");
   return migrate(d as Data);
 }

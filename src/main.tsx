@@ -28,7 +28,7 @@ import {
   type Grade,
 } from "./core";
 import { Library } from "./library";
-import { Practice, Stats, Prefs } from "./more";
+import { Completed, Practice, Stats, Prefs } from "./more";
 import { Picture, Rich } from "./rich";
 import { Update } from "./update";
 import "./style.css";
@@ -155,6 +155,14 @@ function App({ initial }: { initial: Data }) {
             >
               <small>
                 {i.subject} / {i.chapter}　·　{types[i.type]}
+                {!practice &&
+                  r?.schedule?.rolling &&
+                  (r.schedule.rolling <= today
+                    ? " · 长期第 " + r.schedule.stage + " 阶段"
+                    : " · 次日强化")}
+                {!practice &&
+                  r?.schedule?.worst &&
+                  " · 本轮已有" + (r.schedule.worst === 1 ? "忘记" : "模糊")}
               </small>
               <div className="my-7 font-semibold text-[1.2em]">
                 <Rich value={i.front} />
@@ -222,7 +230,7 @@ function App({ initial }: { initial: Data }) {
                         <small>
                           {practice
                             ? "独立练习"
-                            : hint(r?.schedule, grade, now)}
+                            : hint(r?.schedule, grade, now, d.prefs.intervals)}
                         </small>
                       </button>
                     );
@@ -353,7 +361,7 @@ function App({ initial }: { initial: Data }) {
                 max={reviewed + queue.length || 1}
               />
               <div className="grid grid-cols-2 gap-2 my-3">
-                {["今日巩固", "昨日强化", "三天滚动", "逾期复习"].map(
+                {["今日巩固", "昨日强化", "长期复习", "逾期复习"].map(
                   (label) => (
                     <div key={label}>
                       {label}{" "}
@@ -413,6 +421,7 @@ function App({ initial }: { initial: Data }) {
             })}
           </section>
           <Practice d={d} start={start} />
+          <Completed d={d} commit={commit} start={start} />
         </>
       )}
       {tab === 2 && <Stats d={d} />}

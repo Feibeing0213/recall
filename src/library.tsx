@@ -335,7 +335,7 @@ export function Library({ d, commit }: Props) {
             </button>
           ))}
         {!rows.length && <p>暂无匹配卡片</p>}
-        {rows.slice(0, max).map(({ item: i, star }) => (
+        {rows.slice(0, max).map(({ item: i, star, schedule }) => (
           <article className="flex items-center gap-2" key={i.id}>
             <input
               type="checkbox"
@@ -357,6 +357,20 @@ export function Library({ d, commit }: Props) {
             >
               <small>
                 {i.subject} · {i.chapter}
+              </small>
+              <small>
+                {!schedule
+                  ? "未学习"
+                  : schedule.completed
+                    ? "已掌握"
+                    : !schedule.stage
+                      ? "当日巩固"
+                      : (schedule.worst ? "巩固中 · " : "") +
+                        "长期第 " +
+                        schedule.stage +
+                        " 阶段 · " +
+                        schedule.rolling}
+                {schedule?.extra && " · 强化 " + schedule.extra}
               </small>
               {i.front}
             </button>

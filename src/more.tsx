@@ -1,5 +1,12 @@
 import { useEffect, useState } from "react";
-import { dates as taskDates, day, type Data, type Row } from "./core";
+import {
+  intervalSchema,
+  restart,
+  dates as taskDates,
+  day,
+  type Data,
+  type Row,
+} from "./core";
 import { download, read, type Props } from "./library";
 import { restore } from "./backup";
 function missed(d: Data, since = 0) {
@@ -27,7 +34,7 @@ export function Practice({
   return (
     <section>
       <h2>强化练习</h2>
-      <small>独立练习，不改变 三天复习计划</small>
+      <small>独立练习，不改变长期复习计划</small>
       <div className="flex gap-2 flex-wrap my-3">
         {["近 7 天错题", "高频遗忘", "我的收藏", "随机 10 张"].map((v, j) => (
           <button
@@ -193,7 +200,7 @@ export function Stats({ d }: { d: Data }) {
       </section>
       <section>
         <h2>章节状态</h2>
-        <small>未学 / 待首次掌握 / 滚动复习 / 再次巩固</small>
+        <small>未学 / 当日巩固 / 长期复习 / 已掌握</small>
         {d.groups.map((g) => {
           let rows = d.rows.filter((r) => r.item.subject === g.subject);
           return (
@@ -210,10 +217,10 @@ export function Stats({ d }: { d: Data }) {
                             r.item.chapter === c &&
                             (!r.schedule
                               ? 0
-                              : !r.schedule.mastered
-                                ? 1
-                                : r.schedule.tail
-                                  ? 3
+                              : r.schedule.completed
+                                ? 3
+                                : !r.schedule.mastered || r.schedule.tail
+                                  ? 1
                                   : 2) === s,
                         ).length,
                     )
@@ -238,16 +245,24 @@ export function Prefs({ d, commit }: Props) {
     <>
       <section>
         <h2>复习偏好</h2>
-        <small>记得后每 3 个自然日复习。首次忘记的卡片次日额外巩固。</small>
+        <small>首次忘记的卡片次日额外巩固。全部阶段通过后停止自动复习。</small>
         <form
           key={d.rev}
           onSubmit={async (e) => {
             e.preventDefault();
             let data = new FormData(e.currentTarget);
+            const parts = String(data.get("intervals"))
+              .trim()
+              .split(/[,，、]/)
+              .map((x) => x.trim());
+            const result = intervalSchema.safeParse(parts.map(Number));
+            if (!result.success || parts.some((x) => !/^\d+$/.test(x)))
+              return M("请用逗号分隔，每个阶段填写 1 至 36500 的整数天数。");
             if (
               await commit((x) => {
                 for (let k of ["newLimit", "size"] as const)
                   x.prefs[k] = Number(data.get(k));
+                x.prefs.intervals = result.data;
                 x.prefs.theme = String(data.get("theme"));
               })
             )
@@ -267,6 +282,18 @@ export function Prefs({ d, commit }: Props) {
               />
             </label>
           ))}
+          <label>
+            长期复习间隔（天）
+            <input
+              name="intervals"
+              required
+              defaultValue={d.prefs.intervals.join("，")}
+              onChange={() => M("")}
+            />
+          </label>
+          <small>
+            每个数字代表一个阶段，用逗号分隔。增删数字可改变阶段数量。仅影响后续新任务，已有日期不变，模糊重练保留原间隔。
+          </small>
           主题
           <select name="theme" defaultValue={d.prefs.theme}>
             <option value="auto">跟随系统</option>
@@ -280,7 +307,7 @@ export function Prefs({ d, commit }: Props) {
         <h2>本地数据</h2>
         <p>清理网站数据可能丢失题库及记录，请定期导出完整备份。</p>
         <button
-          onClick={() => download("backup.json", { backupVersion: 2, data: d })}
+          onClick={() => download("backup.json", { backupVersion: 3, data: d })}
         >
           导出完整备份
         </button>{" "}
@@ -326,5 +353,117 @@ export function Prefs({ d, commit }: Props) {
         打开」（如有），点击添加。首次从主屏幕联网打开，等待离线资源缓存后再断网。
       </section>
     </>
+  );
+}
+
+export function Completed({
+  d,
+  commit,
+  start,
+}: Props & { start: (rows: Row[], practice: boolean) => void }) {
+  const [subject, S] = useState(""),
+    [chapter, C] = useState(""),
+    [q, Q] = useState(""),
+    [max, N] = useState(20);
+  const all = d.rows.filter((r) => r.schedule?.completed);
+  const rows = all.filter(
+    ({ item: i }) =>
+      (!subject || i.subject === subject) &&
+      (!chapter || i.chapter === chapter) &&
+      i.front.includes(q),
+  );
+  const groups = [...new Set(all.map((r) => r.item.subject))];
+  const chapters = [
+    ...new Set(
+      all.filter((r) => r.item.subject === subject).map((r) => r.item.chapter),
+    ),
+  ];
+  function rejoin(list: Row[]) {
+    if (
+      !confirm(
+        "将 " +
+          list.length +
+          " 张卡片重新加入第一阶段，" +
+          d.prefs.intervals[0] +
+          " 天后复习。保留学习记录。",
+      )
+    )
+      return;
+    const t = Date.now();
+    void commit((x) => list.forEach((r) => restart(x, r.item.id, t)));
+  }
+  return (
+    <section>
+      <details>
+        <summary className="font-semibold cursor-pointer">
+          已掌握 · {all.length} 张
+        </summary>
+        <small>已完成当前计划，仍可随时抽查。抽查不改变复习计划。</small>
+        {!!all.length && (
+          <>
+            <select
+              aria-label="已掌握课程"
+              value={subject}
+              onChange={(e) => {
+                S(e.target.value);
+                C("");
+              }}
+            >
+              <option value="">全部课程</option>
+              {groups.map((g) => (
+                <option key={g}>{g}</option>
+              ))}
+            </select>
+            {subject && (
+              <select
+                aria-label="已掌握章节"
+                value={chapter}
+                onChange={(e) => C(e.target.value)}
+              >
+                <option value="">全部章节</option>
+                {chapters.map((c) => (
+                  <option key={c}>{c}</option>
+                ))}
+              </select>
+            )}
+            <input
+              placeholder="搜索已掌握卡片"
+              value={q}
+              onChange={(e) => Q(e.target.value)}
+            />
+            <div className="flex flex-wrap gap-2 mb-3">
+              <button
+                disabled={!rows.length}
+                onClick={() =>
+                  start([rows[Math.floor(Math.random() * rows.length)]], true)
+                }
+              >
+                随机抽查
+              </button>
+              <button disabled={!rows.length} onClick={() => start(rows, true)}>
+                集中复习 · {rows.length}
+              </button>
+              <button disabled={!rows.length} onClick={() => rejoin(rows)}>
+                重新加入 · {rows.length}
+              </button>
+            </div>
+            {rows.slice(0, max).map((r) => (
+              <article key={r.item.id}>
+                <small>
+                  {r.item.subject} / {r.item.chapter} · {r.schedule?.completed}{" "}
+                  完成
+                </small>
+                <p>{r.item.front}</p>
+                <button onClick={() => start([r], true)}>抽查</button>{" "}
+                <button onClick={() => rejoin([r])}>重新加入计划</button>
+              </article>
+            ))}
+            {rows.length > max && (
+              <button onClick={() => N(max + 20)}>查看更多</button>
+            )}
+          </>
+        )}
+      </details>
+    </section>
   );
 }

@@ -10,6 +10,8 @@ import {
   category,
   dates,
   migrate,
+  restart,
+  intervalSchema,
   hint,
   plan,
   csvText,
@@ -247,4 +249,126 @@ test("rolling failure and partial stay due until success, even with old cap zero
   a.deepEqual(dates(state(d)), [date(21)]);
   a.equal(state(d).mastered, date(14));
   a.equal(state(d).lastReview, date(18));
+});
+
+test("3/10/24 days, final undo, practice and explicit restart", () => {
+  const d = setup();
+  mark(d, 3);
+  for (const [stage, n] of [
+    [1, 17],
+    [2, 24],
+    [3, 38],
+  ]) {
+    a.equal(state(d).stage, stage);
+    a.equal(state(d).rolling, date(n));
+    a.deepEqual(due(d, n - 1), []);
+    const before = structuredClone(d);
+    undo(d, mark(d, 3, n));
+    a.deepEqual(d, before);
+    mark(d, 3, n);
+  }
+  a.equal(state(d).completed, date(38));
+  a.deepEqual(dates(state(d)), []);
+  a.deepEqual(due(d, 999), []);
+  rate(d, items[0].id, 1, at(40), true);
+  const restored = restore(JSON.stringify({ backupVersion: 3, data: d }));
+  a.equal(state(restored).completed, date(38));
+  restart(restored, items[0].id, at(41));
+  a.equal(state(restored).stage, 1);
+  a.equal(state(restored).rolling, date(44));
+  a.deepEqual(restored.logs, d.logs);
+  a.equal(state(restored).mastered, date(14));
+});
+test("stage 3 worst grade survives backup and midnight, undo restores worst", () => {
+  let d = setup();
+  for (const n of [14, 17, 24]) mark(d, 3, n);
+  mark(d, 2, 38);
+  undo(d, mark(d, 1, 38));
+  a.equal(state(d).worst, 2);
+  mark(d, 1, 38);
+  mark(d, 2, 38);
+  d = restore(JSON.stringify({ backupVersion: 3, data: d }));
+  a.equal(state(d).worst, 1);
+  mark(d, 3, 39);
+  a.equal(state(d).stage, 1);
+  a.equal(state(d).rolling, date(42));
+  a.equal(state(d).worst, undefined);
+});
+test("partial repeats original stage and duration after settings change", () => {
+  const d = setup();
+  mark(d, 3);
+  mark(d, 3, 19);
+  a.equal(state(d).rolling, date(26));
+  d.prefs.intervals = [1, 2, 5, 10];
+  mark(d, 2, 26);
+  mark(d, 2, 26);
+  mark(d, 3, 27);
+  a.equal(state(d).stage, 2);
+  a.equal(state(d).rolling, date(34));
+  mark(d, 3, 34);
+  a.equal(state(d).rolling, date(39));
+  d.prefs.intervals = [1];
+  mark(d, 3, 39);
+  a.equal(state(d).completed, date(39));
+});
+test("custom single day overlaps extra; extra-only attempts never penalize next stage", () => {
+  const d = setup();
+  d.prefs.intervals = [1];
+  mark(d, 1);
+  mark(d, 3);
+  a.equal(due(d, 15).length, 1);
+  mark(d, 3, 15);
+  a.equal(state(d).completed, date(15));
+  const b = setup();
+  mark(b, 1);
+  mark(b, 3);
+  mark(b, 1, 15);
+  mark(b, 3, 15);
+  a.equal(state(b).stage, 1);
+  mark(b, 3, 17);
+  a.equal(state(b).stage, 2);
+  for (const list of [[], [0], [1.5], [-1]])
+    a.equal(intervalSchema.safeParse(list).success, false);
+});
+test("v2 migration keeps due date and recovers worst from official retries", () => {
+  const d = setup();
+  mark(d, 3);
+  mark(d, 1, 17);
+  mark(d, 2, 17);
+  delete d.prefs.intervals;
+  for (const k of ["stage", "interval", "worst"]) delete state(d)[k];
+  const b = restore(JSON.stringify({ backupVersion: 2, data: d }));
+  a.equal(state(b).worst, 1);
+  a.equal(state(b).rolling, date(17));
+  a.equal(state(b).interval, 3);
+  mark(b, 3, 18);
+  a.equal(state(b).rolling, date(21));
+});
+
+test("old FSRS due attempt remains incomplete and cannot advance by retry", () => {
+  const d = setup();
+  const r = d.rows[0];
+  Object.assign(r.card, {
+    reps: 3,
+    last_review: new Date(at(18)),
+    due: new Date(at(19)),
+    state: 3,
+  });
+  for (const [n, g] of [
+    [14, 4],
+    [17, 1],
+    [18, 2],
+  ])
+    d.logs.push({
+      id: r.item.id,
+      time: at(n),
+      grade: g,
+      fresh: n === 14,
+      practice: false,
+    });
+  migrate(d);
+  a.equal(state(d).worst, 1);
+  mark(d, 3, 18);
+  a.equal(state(d).stage, 1);
+  a.equal(state(d).rolling, date(21));
 });

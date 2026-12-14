@@ -221,7 +221,7 @@ try {
     await p.getByText("Recall v" + pkg.version, { exact: true }).waitFor();
   }
   const upgraded = await backup();
-  a.equal(upgraded.backupVersion, 2);
+  a.equal(upgraded.backupVersion, 3);
   if (legacy) {
     const { schedule, ...unchanged } = upgraded.data.rows[0];
     a.equal(schedule.initial, 1);
@@ -229,6 +229,8 @@ try {
     const copy = structuredClone(upgraded.data);
     copy.rows[0] = unchanged;
     copy.rev--;
+    a.deepEqual(copy.prefs.intervals, [3, 7, 14]);
+    delete copy.prefs.intervals;
     a.deepEqual(copy, restored.data);
   } else a.deepEqual(upgraded.data, restored.data);
   a.equal(upgraded.data.prefs.retention, legacy ? 88 : 90);
@@ -320,6 +322,60 @@ try {
   await p.reload();
   await click("继续复习");
   await p.getByText(/转氨酶常用/).waitFor();
+  await click("退出");
+  await click("设置");
+  const fixture = await backup();
+  const row = fixture.data.rows[1];
+  const oldDate = row.schedule.rolling;
+  await p.locator('input[name="intervals"]').fill("2，5");
+  await click("保存设置");
+  await p.getByText("已保存").waitFor();
+  const changed = await backup();
+  a.deepEqual(changed.data.prefs.intervals, [2, 5]);
+  a.equal(changed.data.rows[1].schedule.rolling, oldDate);
+  // Supply an overdue final-stage task in the isolated profile.
+  const task = changed.data.rows[1].schedule;
+  Object.assign(task, {
+    first: "2025-01-01",
+    mastered: "2025-01-01",
+    stage: 2,
+    interval: 5,
+    rolling: "2025-01-08",
+  });
+  await upload(changed);
+  await p.waitForFunction(
+    () => document.querySelector('input[name="intervals"]')?.value === "2，5",
+  );
+  await p.waitForTimeout(500);
+  await click("今日复习");
+  await click("继续复习");
+  await p.locator("[data-mask]").click();
+  await p.locator("footer button").nth(2).click();
+  await p.getByText(/转氨酶常用/).waitFor();
+  await click("退出");
+  await p.reload();
+  await p.locator("summary").filter({ hasText: "已掌握" }).click();
+  await p.getByLabel("已掌握课程").selectOption({ label: "生物化学" });
+  await p.getByLabel("已掌握章节").selectOption({ label: "核酸" });
+  await click("集中复习 · 1");
+  await p.locator("[data-mask]").waitFor();
+  await click("退出");
+  await p.locator("summary").filter({ hasText: "已掌握" }).click();
+  await click("随机抽查");
+  await p.locator("[data-mask]").click();
+  await p.locator("footer button").first().click();
+  await click("返回");
+  await p.locator("summary").filter({ hasText: "已掌握" }).click();
+  await click("重新加入计划");
+  await p.getByText("已掌握 · 0 张").waitFor();
+  await click("设置");
+  const rejoined = (await backup()).data.rows[1].schedule;
+  a.equal(rejoined.stage, 1);
+  a.equal(rejoined.interval, 2);
+  a.ok(!rejoined.completed);
+  console.log(
+    "offline custom stages, completion, spot check and restart passed",
+  );
   console.log(
     "update, offline relaunch, dark, rich text, occlusion, persistence passed",
   );
